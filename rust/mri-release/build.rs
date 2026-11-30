@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#[path = "src/build_paths.rs"]
+mod build_paths;
+
 use sha2::{Digest, Sha256};
 use std::env;
 use std::fs::{self, File};
@@ -44,13 +47,14 @@ fn main() {
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let embedded_helper = output_dir.join("trusted_copy_helper.bin");
     if target_os == "windows" {
-        let profile_dir = output_dir
-            .parent()
-            .and_then(Path::parent)
-            .and_then(Path::parent)
+        let profile = env::var_os("PROFILE").expect("Cargo sets PROFILE");
+        let profile_dir = build_paths::profile_dir_from_out_dir(&output_dir, &profile)
             .expect("Cargo OUT_DIR must be inside the target profile directory");
         let helper_path = profile_dir.join("mri-copy.exe");
         println!("cargo:rerun-if-changed={}", helper_path.display());
+        if !helper_path.exists() {
+            println!("cargo:rerun-if-changed={}", profile_dir.display());
+        }
         match helper_bytes(&helper_path) {
             Ok(bytes) => {
                 let digest = format!("{:x}", Sha256::digest(&bytes));

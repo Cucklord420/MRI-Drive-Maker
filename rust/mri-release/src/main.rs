@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Reproducible committed-source ZIP generator and verifier.
 //! Does not touch USB devices or execute any bundled scripts.
+#[cfg(test)]
+mod build_paths;
+
 use indexmap::IndexMap;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
