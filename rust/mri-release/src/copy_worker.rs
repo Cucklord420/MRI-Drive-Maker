@@ -1271,6 +1271,12 @@ mod windows {
             .unwrap();
             create_directory_junction(&linked_parent, &real_parent);
 
+            let preflight_error = preflight_source_root(&linked_parent.join("source")).unwrap_err();
+            assert!(
+                preflight_error.contains("reparse point"),
+                "{preflight_error}"
+            );
+
             let error = capture_snapshot_impl(&linked_parent.join("source")).unwrap_err();
             assert!(error.contains("reparse point"), "{error}");
         }
