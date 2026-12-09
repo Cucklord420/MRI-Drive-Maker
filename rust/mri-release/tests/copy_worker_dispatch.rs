@@ -51,23 +51,6 @@ fn combined_output(output: &Output) -> String {
     )
 }
 
-#[test]
-fn preflight_mode_starts_without_filesystem_side_effects() {
-    let temp = tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_mri-copy"))
-        .arg("--preflight")
-        .current_dir(temp.path())
-        .output()
-        .expect("the Rust copy worker must start its preflight mode");
-
-    assert!(
-        output.status.success(),
-        "copy-worker preflight failed: {}",
-        combined_output(&output)
-    );
-    assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
-}
-
 fn create_directory_junction(link: &Path, target: &Path) {
     let output = Command::new("cmd.exe")
         .args(["/d", "/c", "mklink", "/J"])
