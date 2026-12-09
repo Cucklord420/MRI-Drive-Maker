@@ -122,10 +122,16 @@ fn existing_copy_worker_state(destination: &Path, helper: &[u8]) -> Result<Optio
         Err(error) => Err(error.to_string()),
     }
 }
+fn copy_worker_destination_parent(destination: &Path) -> &Path {
+    destination
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
 fn stage_copy_worker(destination: &Path) -> Result<bool, String> {
     let helper = embedded_trusted_runtime_helper()?
         .ok_or("No embedded Rust copy worker is available to stage")?;
-    let parent = destination.parent().unwrap_or_else(|| Path::new("."));
+    let parent = copy_worker_destination_parent(destination);
     if !parent.is_dir() {
         return Err("Copy-worker destination directory does not exist".into());
     }

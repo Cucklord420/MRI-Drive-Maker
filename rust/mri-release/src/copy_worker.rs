@@ -81,6 +81,19 @@ pub fn copy_plan(plan_path: &Path, expected_hash: &str) -> Result<(), String> {
         Err("The copy worker requires Windows".into())
     }
 }
+
+pub fn preflight_source_root(root: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::preflight_source_root(root)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = root;
+        Err("The copy worker requires Windows".into())
+    }
+}
+
 #[cfg(windows)]
 fn validate_copy_plan(plan_path: &Path, expected_hash: &str) -> Result<CopyPlan, String> {
     let raw = std::fs::read(plan_path).map_err(|e| format!("Cannot read copy plan: {e}"))?;
@@ -646,7 +659,14 @@ mod windows {
         }
     }
 
-    fn capture_snapshot_impl(root: &Path) -> Result<SourceIdentitySnapshot, String> {
+    pub(super) fn preflight_source_root(root: &Path) -> Result<(), String> {
+        let (_root_path, _ancestors, _ancestor_locks) = lock_source_ancestry(root)?;
+        Ok(())
+    }
+
+    fn lock_source_ancestry(
+        root: &Path,
+    ) -> Result<(String, Vec<AncestorIdentity>, Vec<Handle>), String> {
         let root_path = absolute_extended(root)?;
         let (volume_root, components) = split_volume_root(&root_path)?;
         let mut ancestor_locks = Vec::new();
@@ -676,6 +696,11 @@ mod windows {
         if !same_path(&current, &root_path) {
             return Err("Source path did not resolve to the captured root".into());
         }
+        Ok((root_path, ancestors, ancestor_locks))
+    }
+
+    fn capture_snapshot_impl(root: &Path) -> Result<SourceIdentitySnapshot, String> {
+        let (root_path, ancestors, ancestor_locks) = lock_source_ancestry(root)?;
         let mut entries = BTreeMap::new();
         let mut directory_locks = Vec::new();
         walk_tree(&root_path, "", &mut entries, &mut directory_locks)?;

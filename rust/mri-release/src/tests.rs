@@ -935,6 +935,14 @@ fn staging_copy_worker_installs_exact_embedded_bytes_without_replacing() {
 }
 
 #[test]
+fn copy_worker_destination_parent_uses_current_directory_for_bare_filename() {
+    assert_eq!(
+        copy_worker_destination_parent(std::path::Path::new("mri-copy.exe")),
+        std::path::Path::new(".")
+    );
+}
+
+#[test]
 fn never_overwrites_candidate_or_accepts_untrusted_revision() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("do-not-overwrite.zip");

@@ -68,6 +68,85 @@ fn preflight_mode_starts_without_filesystem_side_effects() {
     assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
 }
 
+fn create_directory_junction(link: &Path, target: &Path) {
+    let output = Command::new("cmd.exe")
+        .args(["/d", "/c", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .output()
+        .expect("cmd.exe is available on Windows");
+    assert!(
+        output.status.success(),
+        "mklink /J failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn run_source_preflight(source_root: &Path, working_directory: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_mri-copy"))
+        .arg("--preflight-source")
+        .arg(source_root)
+        .current_dir(working_directory)
+        .output()
+        .expect("the Rust copy worker should start its source preflight")
+}
+
+#[test]
+fn source_preflight_accepts_a_regular_tree_without_filesystem_side_effects() {
+    let temp = tempdir().unwrap();
+    let source = temp.path().join("source");
+    fs::create_dir_all(source.join("nested")).unwrap();
+    fs::write(source.join("nested\\payload.bin"), b"synthetic source").unwrap();
+
+    let output = run_source_preflight(&source, temp.path());
+
+    assert!(
+        output.status.success(),
+        "regular source-preflight failed: {}",
+        combined_output(&output)
+    );
+    assert_eq!(
+        fs::read(source.join("nested\\payload.bin")).unwrap(),
+        b"synthetic source"
+    );
+}
+
+#[test]
+fn source_preflight_rejects_a_junction_ancestor() {
+    let temp = tempdir().unwrap();
+    let real_parent = temp.path().join("real-parent");
+    let source = real_parent.join("source");
+    let linked_parent = temp.path().join("linked-parent");
+    fs::create_dir_all(source.join("nested")).unwrap();
+    fs::write(source.join("nested\\payload.bin"), b"synthetic source").unwrap();
+    create_directory_junction(&linked_parent, &real_parent);
+
+    let output = run_source_preflight(&linked_parent.join("source"), temp.path());
+
+    assert!(!output.status.success());
+    assert!(
+        combined_output(&output).contains("Source ancestry contains a link or reparse point"),
+        "unexpected source-preflight result: {}",
+        combined_output(&output)
+    );
+}
+
+#[test]
+fn source_preflight_is_in_module_before_target_preparation() {
+    let module_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("MRI.Batch.psm1");
+    let module_source = fs::read_to_string(module_path).unwrap();
+    let source_preflight = module_source
+        .find("--preflight-source")
+        .expect("module must call Rust source preflight");
+    let target_preparation = module_source
+        .find("$target=Initialize-MRITarget")
+        .expect("module must have a target-preparation call");
+
+    assert!(source_preflight < target_preparation);
+}
+
 #[test]
 fn missing_copy_worker_stops_before_any_disk_preparation() {
     let (_temp, app) = app_fixture();

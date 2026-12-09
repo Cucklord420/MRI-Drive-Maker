@@ -5,13 +5,18 @@ use std::process::{Command, Output};
 
 use tempfile::tempdir;
 
-fn run_stage(destination: &Path) -> Output {
+fn run_stage_at(working_directory: &Path, destination: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mri-release"))
         .arg("--stage-copy-worker")
         .arg("--output")
         .arg(destination)
+        .current_dir(working_directory)
         .output()
         .expect("the release tool should start")
+}
+
+fn run_stage(destination: &Path) -> Output {
+    run_stage_at(Path::new("."), destination)
 }
 
 #[cfg(windows)]
@@ -29,6 +34,26 @@ fn stages_the_embedded_copy_worker_to_the_requested_path() {
     );
     assert!(fs::metadata(&destination).unwrap().len() > 0);
     assert!(run_stage(&destination).status.success());
+}
+
+#[cfg(windows)]
+#[test]
+fn stages_a_bare_filename_in_the_current_directory() {
+    let temp = tempdir().unwrap();
+
+    let output = run_stage_at(temp.path(), Path::new("mri-copy.exe"));
+
+    assert!(
+        output.status.success(),
+        "bare-filename staging failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        fs::metadata(temp.path().join("mri-copy.exe"))
+            .unwrap()
+            .len()
+            > 0
+    );
 }
 
 #[cfg(windows)]

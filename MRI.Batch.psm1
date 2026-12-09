@@ -990,7 +990,7 @@ function Invoke-MRIBuild {
         }
         $copyWorker=Join-Path $PSScriptRoot 'mri-copy.exe'
         try {
-            & $copyWorker --preflight
+            & $copyWorker --preflight-source $Config.SourcePath
             if ($LASTEXITCODE -ne 0) { throw 'The Rust copy worker preflight failed.' }
         } catch {
             throw 'Required Rust copy worker is missing or cannot run. No disk preparation was started.'
