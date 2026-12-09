@@ -230,7 +230,6 @@ function Watch-Media {
                         Get-MRIDriveBlockReason $live[0] $inventory $cfg $protected -AllowNoSerial:$allowNoSerial })
                     if ($reason) { Set-MRIOutcome $ready $failed $record.Key $record.Label $false; Write-Host "$($record.Label): FAILED - $reason" -ForegroundColor Red }
                 }
-                $arrivals=@($arrivals | Where-Object { -not $failed.ContainsKey($_.Key) })
             }
             foreach ($d in $inventory) {
                 $oneTimeSerialless=($once -and @($records | Where-Object { $_.Key -eq $d.Key -and
@@ -262,6 +261,11 @@ function Watch-Media {
                     } finally { Remove-Job -Job $info.Job -Force; $jobs.Remove($key) }
                     Write-Host "Verified: $($ready.Count)/$($records.Count) | Failed: $($failed.Count) | Active: $($jobs.Count)"
                 }
+            }
+            if ($once) {
+                # Harvested outcomes consume this batch's approval even if a
+                # disconnect reset the attachment tracker during the build.
+                $arrivals=@($arrivals | Where-Object { -not $ready.ContainsKey($_.Key) -and -not $failed.ContainsKey($_.Key) })
             }
             foreach ($record in @(Select-MRIBuilds $arrivals $jobs $cfg.MaxParallel)) {
                 $ready.Remove($record.Key); $failed.Remove($record.Key)
