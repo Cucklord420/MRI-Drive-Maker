@@ -151,10 +151,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @'
-          ## Script-only workflow improvements
+          ## CMD/PowerShell workflow with one Rust helper
           - Selecting a new MRI folder, ISO or ZIP preserves the saved concurrent build limit (default 4, configurable 1–30) without repeating the concurrency question.
           - Menu 2 returns directly when there are no USB disks to select, and clearly labels the exact ERASE confirmation step.
-          - The README/quick-start instructions and packaged launcher smoke checks were updated. No executable, installer or runtime dependency was added to the workplace download.
+          - The README/quick-start instructions and packaged launcher smoke checks were updated. The package includes the single approved Rust helper `App/mri-copy.exe` for source preflight and file copying, alongside the existing CMD/PowerShell front end; no installer or bundled runtime is added.
 
           ## Serial-less Kanguru USB support (retained from v0.3.1)
           - Menu 2 supports one-time manual preparation of Kanguru FLASHBLU and other eligible USBs reporting serial 0, when Windows provides distinct connection identities.
