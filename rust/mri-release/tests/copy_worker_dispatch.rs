@@ -102,6 +102,16 @@ fn source_preflight_rejects_a_missing_root() {
 }
 
 #[test]
+fn source_preflight_rejects_an_empty_root() {
+    let temp = tempdir().unwrap();
+
+    let output = run_source_preflight(Path::new(""), temp.path());
+
+    assert!(!output.status.success());
+    assert!(combined_output(&output).contains("A source root is required"));
+}
+
+#[test]
 fn source_preflight_accepts_a_regular_tree_without_filesystem_side_effects() {
     let temp = tempdir().unwrap();
     let source = temp.path().join("source");

@@ -13,6 +13,10 @@ fn main() {
         return;
     }
     if args.len() == 2 && args[0].to_str() == Some("--preflight") {
+        if args[1].is_empty() {
+            eprintln!("A source root is required for source preflight");
+            std::process::exit(2);
+        }
         if let Err(reason) = copy_worker::preflight_source_root(Path::new(&args[1])) {
             eprintln!("{reason}");
             std::process::exit(1);
