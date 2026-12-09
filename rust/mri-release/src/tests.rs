@@ -824,6 +824,95 @@ fn package_contains_one_launcher_and_approved_source_files_only() {
 }
 
 #[test]
+fn package_inventory_ignores_working_tree_and_index_changes() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    let environment = test_environment(&[]);
+    synthetic_repository(
+        &repo,
+        "unused synthetic source\n",
+        "synthetic launcher bytes\r\n",
+        &environment,
+    );
+    for name in [
+        "READ-ME-FIRST.txt",
+        "LICENSE",
+        "NOTICE.md",
+        "MRI-Batch.ps1",
+        "MRI.Batch.psm1",
+        "Copy-MRIFiles.ps1",
+        "NativeProcess.cs",
+        "mri-config.example.json",
+        "tests/Zulu.ps1",
+        "tests/Alpha.ps1",
+        "tests/Upper.PS1",
+        "tests/README.txt",
+        "tests/nested/Nested.ps1",
+    ] {
+        let path = repo.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, format!("committed fixture: {name}\n")).unwrap();
+    }
+    raw_git_success(&repo, &["add", "."], &environment);
+    raw_git_success(
+        &repo,
+        &["commit", "-m", "committed package inventory"],
+        &environment,
+    );
+
+    let baseline_path = temp.path().join("baseline.zip");
+    let baseline = build(&repo, &baseline_path, "0.3.0").unwrap();
+    let test_names: Vec<_> = baseline
+        .source_files
+        .keys()
+        .filter_map(|name| name.strip_prefix("App/tests/"))
+        .collect();
+    assert_eq!(test_names, ["Alpha.ps1", "Zulu.ps1"]);
+    let baseline_bytes = fs::read(baseline_path).unwrap();
+    let assert_unchanged = |scenario: &str| {
+        let archive = temp.path().join(format!("{scenario}.zip"));
+        let manifest = build(&repo, &archive, "0.3.0").unwrap_or_else(|error| {
+            panic!("{scenario} blocked committed-source packaging: {error}")
+        });
+        assert_eq!(
+            manifest.source_files, baseline.source_files,
+            "{scenario} changed the committed package inventory"
+        );
+        assert_eq!(manifest.source_commit, baseline.source_commit);
+        assert_eq!(
+            fs::read(archive).unwrap(),
+            baseline_bytes,
+            "{scenario} changed release bytes for the same commit"
+        );
+    };
+
+    fs::remove_file(repo.join("tests/Alpha.ps1")).unwrap();
+    assert_unchanged("unstaged-deletion");
+    fs::write(
+        repo.join("tests/Alpha.ps1"),
+        "committed fixture: tests/Alpha.ps1\n",
+    )
+    .unwrap();
+
+    fs::write(repo.join("tests/Untracked.ps1"), "untracked fixture\n").unwrap();
+    assert_unchanged("untracked-addition");
+    fs::remove_file(repo.join("tests/Untracked.ps1")).unwrap();
+
+    fs::write(repo.join("tests/Staged.ps1"), "staged-only fixture\n").unwrap();
+    fs::write(repo.join("tests/Alpha.ps1"), "staged replacement bytes\n").unwrap();
+    raw_git_success(
+        &repo,
+        &["add", "tests/Staged.ps1", "tests/Alpha.ps1"],
+        &environment,
+    );
+    raw_git_success(&repo, &["rm", "tests/Zulu.ps1"], &environment);
+    assert_unchanged("index-changes");
+
+    fs::remove_dir_all(repo.join("tests")).unwrap();
+    assert_unchanged("missing-working-tree-directory");
+}
+
+#[test]
 fn never_overwrites_candidate_or_accepts_untrusted_revision() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("do-not-overwrite.zip");

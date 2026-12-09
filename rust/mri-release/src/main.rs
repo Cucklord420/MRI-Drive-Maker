@@ -1124,7 +1124,21 @@ where
     Ok(manifest)
 }
 
-fn package_sources(repo: &Path) -> Result<Vec<(String, String)>, String> {
+fn head_revision(repo: &Path, environment: &[(OsString, OsString)]) -> Result<String, String> {
+    String::from_utf8(git_with_environment(
+        repo,
+        &["rev-parse", "HEAD"],
+        environment,
+    )?)
+    .map(|revision| revision.trim().to_owned())
+    .map_err(|error| error.to_string())
+}
+
+fn package_sources(
+    repo: &Path,
+    revision: &str,
+    environment: &[(OsString, OsString)],
+) -> Result<Vec<(String, String)>, String> {
     let mut sources = Vec::new();
     for name in [
         "START-MRI-DRIVE-MAKER.cmd",
@@ -1144,25 +1158,44 @@ fn package_sources(repo: &Path) -> Result<Vec<(String, String)>, String> {
     ] {
         sources.push((name.to_owned(), format!("App/{name}")));
     }
-    let mut tests = Vec::new();
-    for item in fs::read_dir(repo.join("tests")).map_err(|e| e.to_string())? {
-        let entry = item.map_err(|e| e.to_string())?;
-        let path = entry.path();
-        if path.extension().is_some_and(|extension| extension == "ps1") {
-            tests.push(path.file_name().unwrap().to_string_lossy().into_owned());
-        }
-    }
+    let committed_tests = String::from_utf8(git_with_environment(
+        repo,
+        &["ls-tree", "-z", "--name-only", &format!("{revision}:tests")],
+        environment,
+    )?)
+    .map_err(|_| "Committed test inventory contains a non-UTF-8 name")?;
+    let mut tests: Vec<_> = committed_tests
+        .split('\0')
+        .filter(|name| {
+            Path::new(name)
+                .extension()
+                .is_some_and(|extension| extension == "ps1")
+        })
+        .collect();
     tests.sort();
     for name in tests {
         sources.push((format!("tests/{name}"), format!("App/tests/{name}")));
     }
     Ok(sources)
 }
+#[cfg(test)]
 fn build_with_environment(
     repo: &Path,
     path: &Path,
     version: &str,
     sources: &[(String, String)],
+    environment: &[(OsString, OsString)],
+) -> Result<Manifest, String> {
+    let revision = head_revision(repo, environment)?;
+    build_at_revision(repo, path, version, sources, &revision, environment)
+}
+
+fn build_at_revision(
+    repo: &Path,
+    path: &Path,
+    version: &str,
+    sources: &[(String, String)],
+    revision: &str,
     environment: &[(OsString, OsString)],
 ) -> Result<Manifest, String> {
     assert_git_identity(repo, environment)?;
@@ -1179,18 +1212,10 @@ fn build_with_environment(
             path.display()
         ));
     }
-    let revision = String::from_utf8(git_with_environment(
-        repo,
-        &["rev-parse", "HEAD"],
-        environment,
-    )?)
-    .map_err(|e| e.to_string())?
-    .trim()
-    .to_owned();
     let mut entries = IndexMap::<String, Vec<u8>>::new();
     let mut origins = IndexMap::<String, String>::new();
     let mut insert = |source: &str, dest: &str| -> Result<(), String> {
-        let content = committed_with_environment(repo, &revision, source, environment)?;
+        let content = committed_with_environment(repo, revision, source, environment)?;
         entries.insert(dest.to_owned(), content);
         origins.insert(dest.to_owned(), source.to_owned());
         Ok(())
@@ -1205,7 +1230,7 @@ fn build_with_environment(
         .collect();
     let manifest = Manifest {
         version: version.to_owned(),
-        source_commit: revision,
+        source_commit: revision.to_owned(),
         launcher: "START-MRI-DRIVE-MAKER.cmd".to_owned(),
         source_files: origins,
         sha256,
@@ -1280,8 +1305,10 @@ fn build_with_environment(
     )
 }
 fn build(repo: &Path, path: &Path, version: &str) -> Result<Manifest, String> {
-    let sources = package_sources(repo)?;
-    build_with_environment(repo, path, version, &sources, &process_environment())
+    let environment = process_environment();
+    let revision = head_revision(repo, &environment)?;
+    let sources = package_sources(repo, &revision, &environment)?;
+    build_at_revision(repo, path, version, &sources, &revision, &environment)
 }
 fn main() {
     let mut version = "0.3.0".to_owned();
