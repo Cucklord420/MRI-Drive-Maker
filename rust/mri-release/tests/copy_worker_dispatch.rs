@@ -84,11 +84,21 @@ fn create_directory_junction(link: &Path, target: &Path) {
 
 fn run_source_preflight(source_root: &Path, working_directory: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mri-copy"))
-        .arg("--preflight-source")
+        .arg("--preflight")
         .arg(source_root)
         .current_dir(working_directory)
         .output()
         .expect("the Rust copy worker should start its source preflight")
+}
+
+#[test]
+fn source_preflight_rejects_a_missing_root() {
+    let temp = tempdir().unwrap();
+    let missing = temp.path().join("missing-source");
+
+    let output = run_source_preflight(&missing, temp.path());
+
+    assert!(!output.status.success());
 }
 
 #[test]
@@ -138,13 +148,14 @@ fn source_preflight_is_in_module_before_target_preparation() {
         .join("MRI.Batch.psm1");
     let module_source = fs::read_to_string(module_path).unwrap();
     let source_preflight = module_source
-        .find("--preflight-source")
+        .find("--preflight")
         .expect("module must call Rust source preflight");
     let target_preparation = module_source
         .find("$target=Initialize-MRITarget")
         .expect("module must have a target-preparation call");
 
     assert!(source_preflight < target_preparation);
+    assert!(!module_source.contains("--preflight-source"));
 }
 
 #[test]

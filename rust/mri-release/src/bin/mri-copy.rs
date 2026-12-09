@@ -12,7 +12,7 @@ fn main() {
     if args.len() == 1 && args[0].to_str() == Some("--preflight") {
         return;
     }
-    if args.len() == 2 && args[0].to_str() == Some("--preflight-source") {
+    if args.len() == 2 && args[0].to_str() == Some("--preflight") {
         if let Err(reason) = copy_worker::preflight_source_root(Path::new(&args[1])) {
             eprintln!("{reason}");
             std::process::exit(1);
@@ -20,9 +20,7 @@ fn main() {
         return;
     }
     if args.len() != 3 || args[0].to_str() != Some("--copy") {
-        eprintln!(
-            "Usage: mri-copy --preflight | --preflight-source SOURCE_ROOT | --copy PLAN_JSON EXPECTED_SHA256"
-        );
+        eprintln!("Usage: mri-copy --preflight [SOURCE_ROOT] | --copy PLAN_JSON EXPECTED_SHA256");
         std::process::exit(2);
     }
     let Some(expected_hash) = args[2].to_str() else {
