@@ -47,3 +47,5 @@ law. See sections 15 and 16 of `LICENSE`.
 The distribution includes the complete editable source and supporting scripts.
 MRI payload files are not included. No Best Buy or Geek Squad affiliation,
 endorsement, or approval is claimed.
+
+**Modified 12-25-2026** — The Rust release builder derives candidate labels from the packaged Git revision, respects explicit release labels and rejects repeated version options. The corresponding packaging tests and instructions were updated.
