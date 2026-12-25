@@ -138,12 +138,14 @@ fn rust_command_line_build_and_verify_ignore_inherited_git_context() {
 
     let mut zip = ZipArchive::new(fs::File::open(&archive).unwrap()).unwrap();
     let mut release_manifest = String::new();
-    zip.by_name("MRI-Drive-Maker-v0.3.0/RELEASE.json")
+    let expected_version = format!("dev-{intended_commit}");
+    zip.by_name(&format!("MRI-Drive-Maker-v{expected_version}/RELEASE.json"))
         .unwrap()
         .read_to_string(&mut release_manifest)
         .unwrap();
     let manifest: serde_json::Value = serde_json::from_str(&release_manifest).unwrap();
     assert_eq!(manifest["source_commit"], intended_commit);
+    assert_eq!(manifest["version"], expected_version);
     assert!(manifest["generated_files"].as_object().unwrap().is_empty());
 
     let verify_args = [Path::new("--verify"), archive.as_path()];
@@ -155,4 +157,49 @@ fn rust_command_line_build_and_verify_ignore_inherited_git_context() {
     );
     let result: serde_json::Value = serde_json::from_slice(&verified.stdout).unwrap();
     assert_eq!(result["source_commit"], intended_commit);
+}
+
+#[test]
+fn explicit_version_is_preserved_and_invalid_or_duplicate_version_is_rejected() {
+    let temp = tempfile::tempdir().unwrap();
+    let environment = Vec::new();
+    let output = temp.path().join("named.zip");
+    let version = "42.1.9-rc.1";
+    let built = run_release(
+        &[
+            Path::new("--source-only"),
+            Path::new("--output"),
+            &output,
+            Path::new("--version"),
+            Path::new(version),
+        ],
+        &environment,
+    );
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let mut archive = ZipArchive::new(fs::File::open(&output).unwrap()).unwrap();
+    let entry = archive
+        .by_name(&format!("MRI-Drive-Maker-v{version}/RELEASE.json"))
+        .unwrap();
+    let manifest: serde_json::Value = serde_json::from_reader(entry).unwrap();
+    assert_eq!(manifest["version"], version);
+    for values in [
+        vec!["--version", "../ignored"],
+        vec!["--version", ""],
+        vec!["--version", version, "--version", "ambiguous"],
+        vec!["--version"],
+    ] {
+        let bad_output = temp.path().join("invalid.zip");
+        let mut args = vec![
+            Path::new("--source-only"),
+            Path::new("--output"),
+            &bad_output,
+        ];
+        args.extend(values.into_iter().map(Path::new));
+        assert!(!run_release(&args, &environment).status.success());
+        assert!(!bad_output.exists());
+    }
 }

@@ -1422,17 +1422,6 @@ fn build_with_environment_and_helper(
     )
 }
 
-fn build_at_revision(
-    repo: &Path,
-    path: &Path,
-    version: &str,
-    sources: &[(String, String)],
-    revision: &str,
-    environment: &[(OsString, OsString)],
-) -> Result<Manifest, String> {
-    build_at_revision_and_helper(repo, path, version, sources, revision, environment, None)
-}
-
 fn build_at_revision_and_helper(
     repo: &Path,
     path: &Path,
@@ -1566,33 +1555,50 @@ fn build_at_revision_and_helper(
         },
     )
 }
+#[cfg(test)]
 fn build(repo: &Path, path: &Path, version: &str) -> Result<Manifest, String> {
-    let environment = process_environment();
-    let revision = head_revision(repo, &environment)?;
-    let sources = package_sources(repo, &revision, &environment)?;
-    build_at_revision(repo, path, version, &sources, &revision, &environment)
+    build_package(repo, Some(path.to_owned()), Some(version.to_owned()), true)
+        .map(|(_, manifest)| manifest)
 }
-fn build_runtime_package(repo: &Path, path: &Path, version: &str) -> Result<Manifest, String> {
-    if !cfg!(windows) {
+
+fn build_package(
+    repo: &Path,
+    output: Option<PathBuf>,
+    version: Option<String>,
+    source_only: bool,
+) -> Result<(PathBuf, Manifest), String> {
+    if !source_only && !cfg!(windows) {
         return Err("Runtime packages must be built on Windows with the Rust copy worker".into());
     }
     let environment = process_environment();
+    // Resolve HEAD once so the default label and packaged files identify the same revision.
     let revision = head_revision(repo, &environment)?;
+    let version = version.unwrap_or_else(|| format!("dev-{revision}"));
+    let path =
+        output.unwrap_or_else(|| repo.join(format!("downloads/MRI-Drive-Maker-v{version}.zip")));
     let sources = package_sources(repo, &revision, &environment)?;
-    let helper = embedded_trusted_runtime_helper()?
-        .ok_or("Build Rust mri-copy.exe before the release verifier")?;
-    build_at_revision_and_helper(
+    let helper = if source_only {
+        None
+    } else {
+        Some(
+            embedded_trusted_runtime_helper()?
+                .ok_or("Build Rust mri-copy.exe before the release verifier")?,
+        )
+    };
+    let manifest = build_at_revision_and_helper(
         repo,
-        path,
-        version,
+        &path,
+        &version,
         &sources,
         &revision,
         &environment,
-        Some(helper),
-    )
+        helper,
+    )?;
+    Ok((path, manifest))
 }
+
 fn main() {
-    let mut version = "0.3.0".to_owned();
+    let mut version = None;
     let mut output: Option<PathBuf> = None;
     let mut verify_path: Option<PathBuf> = None;
     let mut source_only = false;
@@ -1612,7 +1618,11 @@ fn main() {
             std::process::exit(2);
         };
         match key.as_str() {
-            "--version" => version = value,
+            "--version" if version.is_none() => version = Some(value),
+            "--version" => {
+                eprintln!("Provide --version only once");
+                std::process::exit(2);
+            }
             "--output" => output = Some(PathBuf::from(value)),
             "--verify" => verify_path = Some(PathBuf::from(value)),
             _ => {
@@ -1666,15 +1676,8 @@ fn main() {
             eprintln!("--source-only requires an explicit --output path");
             std::process::exit(2);
         }
-        let path = output
-            .unwrap_or_else(|| repo.join(format!("downloads/MRI-Drive-Maker-v{version}.zip")));
-        let result = if source_only {
-            build(&repo, &path, &version)
-        } else {
-            build_runtime_package(&repo, &path, &version)
-        };
-        match result {
-            Ok(manifest) => {
+        match build_package(&repo, output, version, source_only) {
+            Ok((path, manifest)) => {
                 let bytes = fs::read(&path).expect("archive generated");
                 println!(
                     "{}",

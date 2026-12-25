@@ -121,14 +121,19 @@ fn packaged_copy_worker_captures_source_identity_without_an_external_snapshot() 
         String::from_utf8_lossy(&verified.stderr)
     );
 
+    let verification: serde_json::Value = serde_json::from_slice(&verified.stdout).unwrap();
+    let revision = verification["source_commit"].as_str().unwrap();
+    let version = format!("dev-{revision}");
+    let root = format!("MRI-Drive-Maker-v{version}");
     let mut package = ZipArchive::new(File::open(&archive).unwrap()).unwrap();
     let mut release_manifest = String::new();
     package
-        .by_name("MRI-Drive-Maker-v0.3.0/RELEASE.json")
+        .by_name(&format!("{root}/RELEASE.json"))
         .unwrap()
         .read_to_string(&mut release_manifest)
         .unwrap();
     let manifest: serde_json::Value = serde_json::from_str(&release_manifest).unwrap();
+    assert_eq!(manifest["version"], version);
     assert_eq!(
         manifest["generated_files"]["App/mri-copy.exe"],
         serde_json::json!([
@@ -138,7 +143,7 @@ fn packaged_copy_worker_captures_source_identity_without_an_external_snapshot() 
     );
     let packaged_helper_bytes = {
         let mut helper = package
-            .by_name("MRI-Drive-Maker-v0.3.0/App/mri-copy.exe")
+            .by_name(&format!("{root}/App/mri-copy.exe"))
             .expect("runtime package must contain its declared copy worker");
         let mut bytes = Vec::new();
         helper.read_to_end(&mut bytes).unwrap();
@@ -152,7 +157,7 @@ fn packaged_copy_worker_captures_source_identity_without_an_external_snapshot() 
     );
 
     package.extract(temp.path()).unwrap();
-    let helper = temp.path().join("MRI-Drive-Maker-v0.3.0/App/mri-copy.exe");
+    let helper = temp.path().join(&root).join("App/mri-copy.exe");
     let self_verification = Command::new(&helper)
         .arg("--verify")
         .arg(&archive)
